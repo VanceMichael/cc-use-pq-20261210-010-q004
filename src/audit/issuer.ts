@@ -11,27 +11,32 @@ export class ShiftIssuer {
   private sequence = 1;
   private stage: "new" | "open" | "sealed" = "new";
 
-  constructor(readonly machine: number, readonly work: Shift) {
+  constructor(readonly machine: number, readonly work: Shift, readonly lane = 1) {
+    if (!Number.isInteger(lane) || lane < 1 || lane > 0xffffffff) {
+      throw new FormatError("LANE", "线路编号超出范围");
+    }
     this.register = new WorkRegister(work);
   }
 
-  start(revision: 1 | 2): Uint8Array {
+  start(revision: 1 | 2 | 3): Uint8Array {
     if (this.stage !== "new") {
       throw new FormatError("ISSUER_OPEN", "本册已开启");
     }
+    this.checkRevision(revision);
     const output = this.append(this.work, revision);
     this.stage = "open";
     return output;
   }
 
-  write(value: Exclude<Record, { kind: "shift" | "seal" }>, revision: 1 | 2): Uint8Array {
+  write(value: Exclude<Record, { kind: "shift" | "seal" }>, revision: 1 | 2 | 3): Uint8Array {
     if (this.stage !== "open") {
       throw new FormatError("ISSUER_CLOSED", "只允许向未封作业册签发凭证");
     }
     if (this.proof.count >= MAX_ENTRIES_PER_SHIFT) {
       throw new FormatError("ENTRY_LIMIT", "本册凭证数超限");
     }
-    const bytes = issue(value, this.machine, this.sequence, revision);
+    this.checkRevision(revision);
+    const bytes = issue(value, this.machine, this.sequence, revision, this.lane);
     const receipt = { revision, sequence: this.sequence, span: { start: 0, end: bytes.length } };
     if (value.kind === "job" || value.kind === "correction") {
       this.register.set(value, receipt);
@@ -42,18 +47,25 @@ export class ShiftIssuer {
     return bytes;
   }
 
-  seal(revision: 1 | 2): Uint8Array {
+  seal(revision: 1 | 2 | 3): Uint8Array {
     if (this.stage !== "open") {
       throw new FormatError("ISSUER_CLOSED", "没有可封册的作业");
     }
+    this.checkRevision(revision);
     const value = { kind: "seal", count: this.proof.count, proof: this.proof.snapshot() } as const;
-    const output = issue(value, this.machine, this.sequence, revision);
+    const output = issue(value, this.machine, this.sequence, revision, this.lane);
     this.stage = "sealed";
     return output;
   }
 
-  private append(value: Shift, revision: 1 | 2): Uint8Array {
-    const bytes = issue(value, this.machine, this.sequence, revision);
+  private checkRevision(revision: 1 | 2 | 3): void {
+    if (revision !== 3 && this.lane !== 1) {
+      throw new FormatError("LANE_REVISION", "旧版凭证帧不能携带线路编号");
+    }
+  }
+
+  private append(value: Shift, revision: 1 | 2 | 3): Uint8Array {
+    const bytes = issue(value, this.machine, this.sequence, revision, this.lane);
     this.commit(bytes);
     return bytes;
   }

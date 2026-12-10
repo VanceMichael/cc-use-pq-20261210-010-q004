@@ -19,10 +19,10 @@ export interface RecodeResult {
 class Converter {
   private readonly audit = new ArchiveReader();
   private readonly decoded = new StreamDecoder();
-  private readonly issuers = new Map<number, ShiftIssuer>();
+  private readonly issuers = new Map<string, ShiftIssuer>();
   readonly result: RecodeResult = { sourceBooks: 0, writtenFrames: 0, bytesWritten: 0 };
 
-  constructor(private readonly revision: 1 | 2) {}
+  constructor(private readonly revision: 1 | 2 | 3) {}
 
   *push(bytes: Uint8Array): Generator<Uint8Array> {
     for (const event of this.audit.push(bytes)) {
@@ -54,24 +54,25 @@ class Converter {
     if (event.kind !== "frame") {
       throw new FormatError("RECODE_SOURCE", "来件未通过读帧：" + event.code);
     }
-    const { machine } = event.value.header;
+    const { machine, lane } = event.value.header;
+    const id = machine + "/" + lane;
     const record = decodeRecord(event.value);
     let converted: Uint8Array;
     if (record.kind === "shift") {
-      if (this.issuers.has(machine)) {
-        throw new FormatError("RECODE_INCOMPLETE", "设备上一本凭证还未封册");
+      if (this.issuers.has(id)) {
+        throw new FormatError("RECODE_INCOMPLETE", "设备上同一线路的前一本凭证还未封册");
       }
-      const issuer = new ShiftIssuer(machine, record);
-      this.issuers.set(machine, issuer);
+      const issuer = new ShiftIssuer(machine, record, lane);
+      this.issuers.set(id, issuer);
       converted = issuer.start(this.revision);
     } else {
-      const issuer = this.issuers.get(machine);
+      const issuer = this.issuers.get(id);
       if (!issuer) {
-        throw new FormatError("RECODE_SOURCE", "缺少设备的起始凭证");
+        throw new FormatError("RECODE_SOURCE", "缺少设备与线路的起始凭证");
       }
       if (record.kind === "seal") {
         converted = issuer.seal(this.revision);
-        this.issuers.delete(machine);
+        this.issuers.delete(id);
       } else {
         converted = issuer.write(record, this.revision);
       }
@@ -82,7 +83,7 @@ class Converter {
   }
 }
 
-export async function recode(input: string, destination: string, revision: 1 | 2): Promise<RecodeResult> {
+export async function recode(input: string, destination: string, revision: 1 | 2 | 3): Promise<RecodeResult> {
   const work = await mkdtemp(join(dirname(destination), ".qzj-"));
   const temp = join(work, "output");
   const stream = createWriteStream(temp, { flags: "wx", mode: 0o600 });

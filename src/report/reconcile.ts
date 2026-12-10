@@ -14,11 +14,12 @@ interface Difference {
 }
 
 type Ticket = ClosedShift["bill"]["tickets"][number];
-type ShiftKey = Pick<ClosedShift, "machine"> & Pick<ClosedShift["bill"], "station" | "day" | "operator">;
+type ShiftKey = Pick<ClosedShift, "machine" | "lane"> &
+  Pick<ClosedShift["bill"], "station" | "day" | "operator">;
 
-function key(shift: ClosedShift): string {
-  const { day, station, operator } = shift.bill;
-  return JSON.stringify([shift.machine, station, day, operator]);
+function key(shift: ShiftKey): string {
+  const { day, station, operator, machine, lane } = shift;
+  return JSON.stringify([machine, lane, station, day, operator]);
 }
 
 function stamp(value?: Ticket): ReceiptEvidence | null {
@@ -68,10 +69,10 @@ function orderedPairs(groups: Groups): [string, BookGroup][] {
 function groupShifts(shifts: Iterable<ClosedShift>): Groups {
   const groups: Groups = new Map();
   for (const shift of shifts) {
-    const id = key(shift);
     const { station, day, operator } = shift.bill;
-    const group = groups.get(id) ?? { identity: { machine: shift.machine, station, day, operator },
-      copies: new Map() };
+    const identity = { machine: shift.machine, lane: shift.lane, station, day, operator };
+    const id = key(identity);
+    const group = groups.get(id) ?? { identity, copies: new Map() };
     if (!group.copies.has(shift.proof)) {
       group.copies.set(shift.proof, shift);
     }
@@ -88,6 +89,15 @@ export interface BookComparison {
   differences: Difference[];
 }
 
+export function identityName(value: ShiftKey): string {
+  return value.machine + "/" + value.lane + " " + value.station + " " + value.day + " " + value.operator;
+}
+
+/**
+ * 同一设备可以并行办理多条线路。线路身份以封册覆盖的帧头线路编号为准，
+ * 因此设备号相同而线路不同的两册是两本可核实的账，不能只凭设备号判为歧义；
+ * 只有同一设备、同一线路出现多份不同封册时才是歧义。
+ */
 export function compareArchives(left: Iterable<ClosedShift>, right: Iterable<ClosedShift>): BookComparison[] {
   const a = groupShifts(left);
   const b = groupShifts(right);

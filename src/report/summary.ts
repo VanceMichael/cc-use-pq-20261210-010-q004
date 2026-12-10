@@ -19,10 +19,10 @@ export class ReportTotals {
       this.count(event);
       return false;
     }
-    const key = [event.machine, event.bill.station, event.bill.day, event.proof].join(":");
+    const key = [event.machine, event.lane, event.bill.station, event.bill.day, event.proof].join(":");
     if (this.accepted.has(key)) {
       this.count({ kind: "notice", code: "DUPLICATE_SHIFT", detail: "本次汇总已计入相同作业册",
-        span: event.seal, machine: event.machine });
+        span: event.seal, machine: event.machine, lane: event.lane });
       return false;
     }
     this.accepted.add(key);

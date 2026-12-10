@@ -2,6 +2,7 @@ import type { ClosedShift } from "../audit/archive.js";
 
 export interface TraceRow {
   machine: number;
+  lane: number;
   station: string;
   day: number;
   ticket: string;
@@ -36,6 +37,7 @@ export function originRows(query: TraceQuery, shift: ClosedShift): TraceRow[] {
     }
     result.push({
       machine: shift.machine,
+      lane: shift.lane,
       station: shift.bill.station,
       day: shift.bill.day,
       ticket: state.ticket,

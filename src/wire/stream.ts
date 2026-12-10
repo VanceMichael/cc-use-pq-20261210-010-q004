@@ -1,5 +1,5 @@
 import { FormatError } from "./bytes.js";
-import { decodeFrame, frameBytes, HEADER_BYTES, MARKER, MAX_FRAME_BYTES, readHeader, startsWithMarker } from "./frame.js";
+import { decodeFrame, frameBytes, headerBytes, HEADER_BYTES, MARKER, MAX_FRAME_BYTES, readHeader, startsWithMarker } from "./frame.js";
 import type { Frame, Header } from "./frame.js";
 
 export interface Span {
@@ -7,7 +7,8 @@ export interface Span {
   end: number;
 }
 export type WireEvent = { kind: "frame"; location: Span; value: Frame } |
-  { kind: "notice"; location: Span; code: string; detail: string; machine?: number; sequence?: number };
+  { kind: "notice"; location: Span; code: string; detail: string; machine?: number; lane?: number;
+    sequence?: number };
 
 class Window {
   private readonly bytes = new Uint8Array(MAX_FRAME_BYTES);
@@ -110,7 +111,7 @@ export class StreamDecoder {
   private notice(events: WireEvent[], count: number, error: FormatError, header?: Header): void {
     const location = this.window.discard(count);
     events.push({ kind: "notice", location, code: error.code, detail: error.message,
-      ...(header ? { machine: header.machine, sequence: header.sequence } : {}) });
+      ...(header ? { machine: header.machine, lane: header.lane, sequence: header.sequence } : {}) });
   }
 
   private consume(events: WireEvent[], eof: boolean): void {
@@ -131,7 +132,8 @@ export class StreamDecoder {
       }
       this.skip(at);
       this.emitSkipped(events);
-      if (this.window.size < HEADER_BYTES) {
+      const needed = this.window.size < 5 ? HEADER_BYTES : headerBytes(this.window.view()[4]!);
+      if (this.window.size < needed) {
         if (eof) {
           this.notice(events, this.window.size, new FormatError("HEADER_SHORT", "尾部凭证帧头不完整"));
         }

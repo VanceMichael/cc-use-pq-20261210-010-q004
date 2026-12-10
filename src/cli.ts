@@ -9,15 +9,16 @@ import { comparisonInput, receive, byteChunks } from "./io/receive.js";
 import { compareArchives } from "./report/reconcile.js";
 import { originRows } from "./report/memo.js";
 import { checkIdentity, checkShift } from "./records/model.js";
+import { FormatError } from "./wire/bytes.js";
 import { recode } from "./io/recode.js";
 
 const help = [
   "丘作凭证流",
   "node dist/cli.js sample <文件>    写入一份合成作业册",
-  "node dist/cli.js audit <文件>     流式核对文件，以逐行 JSON 输出",
+  "node dist/cli.js audit <文件> [同时线路上限]     流式核对文件，以逐行 JSON 输出",
   "node dist/cli.js compare <来件甲> <来件乙>  并列核对两份已封作业册",
   "node dist/cli.js trace <文件> <站点> <地块> [作业日]  查找入账凭证的位置",
-  "node dist/cli.js recode <来件> <新文件> <1|2>  无损转写凭证",
+  "node dist/cli.js recode <来件> <新文件> <1|2|3>  无损转写凭证",
   "node dist/cli.js demo            展示跨站点凭证核对结果",
 ].join("\n");
 
@@ -27,8 +28,12 @@ async function output(record: unknown): Promise<void> {
   }
 }
 
-async function audit(input: string): Promise<number> {
-  const reader = new ArchiveReader();
+async function audit(input: string, limitText?: string): Promise<number> {
+  const limit = limitText === undefined ? undefined : Number(limitText);
+  if (limit !== undefined && (!Number.isInteger(limit) || limit < 1)) {
+    throw new FormatError("SHIFT_LIMIT", "同时线路上限须为正整数");
+  }
+  const reader = new ArchiveReader(limit);
   const totals = new ReportTotals();
   async function report(events: AuditEvent[]) {
     for (const event of events) {
@@ -104,8 +109,8 @@ async function main(argv: string[]): Promise<number> {
     await pipeline(Readable.from([exampleArchive()]), createWriteStream(path, { flags: "wx" }));
     return 0;
   }
-  if (action === "audit" && path && argv.length === 2) {
-    return audit(path);
+  if (action === "audit" && path && argv.length <= 3) {
+    return audit(path, argv[2]);
   }
   if (action === "compare" && path && argv[2] && argv.length === 3) {
     return compare(path, argv[2]);
@@ -113,8 +118,9 @@ async function main(argv: string[]): Promise<number> {
   if (action === "trace" && path && argv[2] && argv[3] && argv.length <= 5) {
     return trace(path, argv[2], argv[3], argv[4]);
   }
-  if (action === "recode" && path && argv[2] && (argv[3] === "1" || argv[3] === "2") && argv.length === 4) {
-    const result = await recode(path, argv[2], argv[3] === "1" ? 1 : 2);
+  if (action === "recode" && path && argv[2] && (argv[3] === "1" || argv[3] === "2" || argv[3] === "3") &&
+      argv.length === 4) {
+    const result = await recode(path, argv[2], Number(argv[3]) as 1 | 2 | 3);
     await output({ kind: "recoded", ...result });
     return 0;
   }

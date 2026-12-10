@@ -20,17 +20,17 @@ function readDetails(reader: Reader, revision: number): JobDetails {
   const areaMilli = revision === 1 ? reader.u16() * 10 : reader.u32();
   const minutes = reader.u16();
   const feeCents = reader.u32();
-  let note: string | undefined;
-  if (revision === 2) {
+  let notes: string | undefined;
+  if (revision !== 1) {
     const mask = reader.u8();
     if (mask !== 0 && mask !== 1) {
       throw new FormatError("FIELD_MASK", "凭证扩展字段标记无效");
     }
     if (mask === 1) {
-      note = reader.text(NOTE_TEXT);
+      notes = reader.text(NOTE_TEXT);
     }
   }
-  const record = { plot, operation, areaMilli, minutes, feeCents, ...(note !== undefined ? { note } : {}) };
+  const record = { plot, operation, areaMilli, minutes, feeCents, ...(notes !== undefined ? { note: notes } : {}) };
   checkDetails(record);
   return record;
 }
@@ -49,7 +49,7 @@ function writeDetails(writer: Writer, value: JobDetails, revision: number): void
   }
   writer.u16(value.minutes);
   writer.u32(value.feeCents);
-  if (revision === 2) {
+  if (revision !== 1) {
     writer.u8(value.note === undefined ? 0 : 1);
     if (value.note !== undefined) {
       writer.text(value.note, NOTE_TEXT);
@@ -93,7 +93,7 @@ export function decodeRecord(frame: Frame): Record {
   return record;
 }
 
-export function encodeRecord(value: Record, revision: 1 | 2): { kind: number; bytes: Uint8Array } {
+export function encodeRecord(value: Record, revision: 1 | 2 | 3): { kind: number; bytes: Uint8Array } {
   const writer = new Writer(MAX_PLAIN_BYTES);
   switch (value.kind) {
     case "shift":
@@ -135,7 +135,9 @@ export function encodeRecord(value: Record, revision: 1 | 2): { kind: number; by
   return { kind: codes[value.kind], bytes: writer.finish() };
 }
 
-export function issue(value: Record, machine: number, sequence: number, revision: 1 | 2): Uint8Array {
+export function issue(value: Record, machine: number, sequence: number, revision: 1 | 2 | 3,
+                      lane?: number): Uint8Array {
   const encoded = encodeRecord(value, revision);
-  return encodeFrame({ machine, sequence, revision, kind: encoded.kind }, encoded.bytes);
+  return encodeFrame({ machine, sequence, revision, kind: encoded.kind,
+    ...(lane !== undefined ? { lane } : {}) }, encoded.bytes);
 }
